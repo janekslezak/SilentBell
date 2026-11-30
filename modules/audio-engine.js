@@ -28,6 +28,7 @@ let volume = 0.8;
 let stateListener = null;
 let recoveryBound = false;
 let playbackWarning = false;
+let pendingEndBell = null; // fallback when the end bell could not fire with the screen off
 
 export class AudioUnavailableError extends Error {
   constructor(message) {
@@ -75,11 +76,20 @@ function bindRecovery() {
   if (recoveryBound || typeof document === 'undefined') return;
   recoveryBound = true;
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible' && sessionWanted) {
-      void attemptResume();
+    if (document.visibilityState !== 'visible') return;
+    if (pendingEndBell) {
+      const sound = pendingEndBell;
+      pendingEndBell = null;
+      void playPendingEndBell(sound);
     }
+    if (sessionWanted) void attemptResume();
   });
   window.addEventListener('pageshow', () => {
+    if (pendingEndBell) {
+      const sound = pendingEndBell;
+      pendingEndBell = null;
+      void playPendingEndBell(sound);
+    }
     if (sessionWanted) void attemptResume();
   });
 }
@@ -137,7 +147,7 @@ function ensureMediaStream() {
   mediaElement.addEventListener('pause', notifyState);
   mediaElement.addEventListener('stalled', notifyState);
   mediaElement.addEventListener('pause', () => {
-    if (!sessionWanted || endingUntil > Date.now() || document.hidden) return;
+    if (!sessionWanted || endingUntil > Date.now()) return;
     void playMedia().catch(() => { playbackWarning = true; notifyState(); });
   });
 }
@@ -606,6 +616,20 @@ export async function finishAudioSession() {
   endingUntil = Date.now() + 30000; // allow the lead-in + three closing strikes to decay
   updateMediaMetadata('Meditation complete');
   notifyState();
+}
+
+export function setPendingEndBell(sound) {
+  pendingEndBell = ['bell', 'bowl', 'none'].includes(sound) ? sound : 'bell';
+}
+
+async function playPendingEndBell(sound) {
+  try {
+    await unlockAudio();
+    if (sound !== 'none') synthesizeEndingStrikes(context.currentTime + 0.05, sound);
+  } catch {
+    // If the user has not yet interacted with the page, leave the flag set for a later attempt.
+    pendingEndBell = pendingEndBell || sound;
+  }
 }
 
 export async function stopAudioSession() {

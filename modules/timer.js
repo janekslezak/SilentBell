@@ -206,7 +206,10 @@ async function completeSession() {
   tickTimer = null;
   setMeditating(false);
   void releaseWakeLock();
+  const audioInfo = getAudioInfo();
+  const mayHaveMissedEndBell = document.hidden || !audioInfo.active || audioInfo.state !== 'running';
   if (completed.sound !== 'none') await finishAudioSession();
+  if (mayHaveMissedEndBell) setPendingEndBell(completed.sound);
   clearActive();
   // Do not mark before writing the log: a failed write must remain retryable.
   if (!hasCompleted(completed.id)) {
