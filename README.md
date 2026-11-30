@@ -26,36 +26,7 @@ Settings include default duration, preparation countdown, interval bells, volume
 3. Allow media playback and, where offered, disable battery restriction for the installed app/browser.
 4. Test a short session with the screen off before using a long session.
 
-### Screen-off limitation
 
-The timer now schedules bell sounds on the Web Audio timeline and uses a quiet media stream to request ongoing playback. A native Screen Wake Lock is used when available while the app is visible. **This is best effort, not an exact Android alarm.** Chrome, Android power management, or the operating system may suspend or kill a PWA, particularly with a locked screen. No browser PWA can guarantee an alarm under those conditions.
-
-The app persists an active session so reopening or reloading can reconcile elapsed time, complete an overdue session once, and avoid duplicate logs. This recovery cannot itself make a missed sound play while the page is killed. **Sound: None** does not enable the background audio workaround.
-
-## Run locally
-
-Serve over HTTP; ES modules and service workers do not work reliably from `file://`.
-
-```sh
-python3 -m http.server 8000
-# Open http://localhost:8000
-```
-
-For production use HTTPS (localhost is also allowed for development). Deploy the entire directory as static files. No build or external services are required.
-
-## Tests
-
-```sh
-npm test
-npm install
-npx playwright install chromium
-# Browser tests start an isolated server on port 8765 if needed:
-npm run test:browser
-# Optional: choose a preinstalled Chromium binary
-CHROMIUM_PATH=/path/to/chromium npm run test:browser
-```
-
-Browser tests use a mobile Chromium viewport and cover a real one-minute session, generated audio, reload recovery, offline startup, note/log persistence, CSV round-trips, and unavailable-audio handling. These tests do not replace a real Android screen-off test.
 
 ## Structure
 
@@ -71,4 +42,4 @@ Browser tests use a mobile Chromium viewport and cover a real one-minute session
 
 Session logs and settings are stored only in browser local storage. Export your log before clearing browser data. MIT License; see `LICENSE`.
 
-[GitHub](https://github.com/janekslezak/SilentBell) · [Contact](https://forms.gle/A5zSLUBLg5TKHnk66) · Hosted on Netlify.
+[GitHub](https://github.com/janekslezak/SilentBell) · Hosted on Netlify.
