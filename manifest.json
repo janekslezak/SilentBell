@@ -1,7 +1,7 @@
 {
   "name": "Silent Bell",
   "short_name": "Silent Bell",
-  "description": "A private meditation timer with generated audio and offline support for Android"
+  "description": "A private meditation timer with generated audio and offline support for Android",
   "id": "./",
   "start_url": "./",
   "scope": "./",
