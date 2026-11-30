@@ -1,46 +1,15 @@
-// ─── Platform Detection Module ───────────────────────────────────
-// Single source of truth for platform detection. All other modules
-// import from here — never duplicate platform checks.
-
-const ua = navigator.userAgent;
-
-export const isIOS = /iPad|iPhone|iPod/.test(ua) && !window.MSStream;
-export const isAndroid = /Android/.test(ua);
-export const isSafari = /^((?!chrome|android).)*safari/i.test(ua);
-export const isStandalone = window.navigator.standalone === true || window.matchMedia('(display-mode: standalone)').matches;
-export const isMobile = isIOS || isAndroid;
-export const isTouchDevice = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
-
-// iOS version detection (for feature-gating if needed)
-export function getIOSVersion() {
-  if (!isIOS) return 0;
-  const match = ua.match(/OS (\d+)[_\.]?(\d+)?/);
-  return match ? parseInt(match[1], 10) : 0;
-}
-
-// Web Audio API support check
-export function supportsWebAudio() {
-  return !!(window.AudioContext || window.webkitAudioContext);
-}
-
-// Native Wake Lock API support
-export function supportsWakeLock() {
-  return 'wakeLock' in navigator;
-}
-
-// Vibration API support
-export function supportsVibration() {
-  return 'vibrate' in navigator;
-}
-
-// LocalStorage availability check
+// General capability checks and platform detection.
+export const isStandalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+export const isTouchDevice = navigator.maxTouchPoints > 0;
+export const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+export const isAndroid = /android/i.test(navigator.userAgent);
+export const supportsWebAudio = () => !!window.AudioContext;
+export const supportsWakeLock = () => 'wakeLock' in navigator;
+export const supportsVibration = () => 'vibrate' in navigator;
 export function supportsLocalStorage() {
   try {
-    const test = '__ls_test__';
-    localStorage.setItem(test, '1');
-    localStorage.removeItem(test);
+    localStorage.setItem('__storage_test__', '1');
+    localStorage.removeItem('__storage_test__');
     return true;
-  } catch {
-    return false;
-  }
+  } catch { return false; }
 }

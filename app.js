@@ -1,454 +1,268 @@
-// ─── Silent Bell - Main Application Entry Point ──────────────────
-// Version 1.4.0 - Improved audio engine, RAF timer, code optimization
-
 import { t, initI18n, setLang, getCurrentLang } from './modules/i18n.js';
-import { unlockAudio, preloadSoundSet, stopAllAudio, primeAudio } from './modules/audio.js';
-import { startSilentLoop } from './modules/silent-loop.js';
+import { playTestSound, getAudioInfo } from './modules/audio-engine.js';
 import {
-  formatTime, getTotalSeconds, setTime, changeTime, isTimerRunning,
-  startCountdown, startSession, stopSession, getTimerState
+  setTime, changeTime, isTimerRunning, isFinishing, getTotalSeconds,
+  startSession, stopSession, initTimer, getActiveSession, resumeAudio
 } from './modules/timer.js';
-import {
-  renderLog, exportCSV, importCSV, saveManualSession, clearLog,
-  setSessionStart, setPlannedDuration, setCurrentSoundForLog
-} from './modules/log.js';
+import { renderLog, exportCSV, importCSV, saveManualSession, clearLog } from './modules/log.js';
 import { initSettingsRefs, loadSettings, setupSettingsListeners } from './modules/settings.js';
-import { loadFromStorage, saveToStorage, get as getState } from './modules/state.js';
+import { loadFromStorage, saveToStorage } from './modules/state.js';
 import { createDragHandler } from './modules/debounced-drag.js';
-import { getWakeLockInfo } from './modules/wakelock.js';
-import { setDimmerEnabled } from './modules/screen-dimmer.js';
-import { isIOS, isStandalone } from './modules/platform.js';
 
-const display = document.getElementById('display');
-const statusEl = document.getElementById('status');
-const btnStart = document.getElementById('btn-start');
-const btnStop = document.getElementById('btn-stop');
-const intervalSelect = document.getElementById('interval-select');
-const displayWrap = document.getElementById('display-wrap');
+import { releaseWakeLock } from './modules/wakelock.js';
+import { isStandalone, isIOS, isAndroid } from './modules/platform.js';
 
-const NoSleep = window.NoSleep;
-let noSleep = null;
+const $ = id => document.getElementById(id);
+const display = $('display');
+const statusEl = $('status');
+const btnStart = $('btn-start');
+const btnStop = $('btn-stop');
 
-const DEBUG = false;
-function log(...args) { if (DEBUG) console.log('[App]', ...args); }
-
-// ─── Service Worker ──────────────────────────────────────────────
-
-if ('serviceWorker' in navigator) {
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || ['localhost', '127.0.0.1'].includes(location.hostname))) {
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('sw.js')
-      .then(reg => { log('SW registered:', reg.scope); })
-      .catch(err => { log('SW registration failed:', err); });
+    navigator.serviceWorker.register('sw.js').catch(() => {});
   });
 }
 
-// ─── Navigation ──────────────────────────────────────────────────
+function setNavigationEnabled(enabled) {
+  document.querySelectorAll('.nav-btn').forEach(button => { button.disabled = !enabled; });
+}
 
-document.querySelectorAll('.nav-btn').forEach(btn => {
-  btn.addEventListener('click', () => {
-    document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
-    document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
-    btn.classList.add('active');
-    document.getElementById(`view-${btn.dataset.view}`).classList.add('active');
-    if (btn.dataset.view === 'log') renderLog();
+document.querySelectorAll('.nav-btn').forEach(button => {
+  button.addEventListener('click', () => {
+    if (isTimerRunning()) return;
+    document.querySelectorAll('.nav-btn').forEach(b => {
+      b.classList.toggle('active', b === button);
+      b.setAttribute('aria-selected', String(b === button));
+    });
+    document.querySelectorAll('.view').forEach(view => { view.classList.toggle('active', view.id === `view-${button.dataset.view}`); });
+    if (button.dataset.view === 'log') renderLog();
   });
 });
 
-// ─── Timer Display Drag Handler ──────────────────────────────────
-
 function initDragHandler() {
-  if (!displayWrap) return;
-  createDragHandler(displayWrap, {
-    pixelsPerUnit: 12,
-    minDelta: 2,
-    minValue: 60,
-    maxValue: 28800,
-    smoothing: true,
-    smoothingFactor: 0.3,
-    hapticFeedback: true,
-    visualFeedback: true,
-    getValue: () => getTotalSeconds(),
-    shouldIgnore: () => isTimerRunning(),
-    onValueChange: (info) => { setTime(info.value, display); },
+  createDragHandler($('display-wrap'), {
+    pixelsPerUnit: 12, minDelta: 2, minValue: 60, maxValue: 28800,
+    smoothing: true, smoothingFactor: 0.3, hapticFeedback: true, visualFeedback: true,
+    getValue: getTotalSeconds,
+    shouldIgnore: () => isTimerRunning() || isFinishing(),
+    onValueChange: info => { setTime(info.value, display); },
     onEnd: () => { saveToStorage(); }
   });
 }
 
-// ─── Arrow Button Handlers ───────────────────────────────────────
-
-document.getElementById('display-up')?.addEventListener('click', (e) => {
-  if (!changeTime()) return;
-  const delta = e.shiftKey ? 1 : 60;
-  setTime(getTotalSeconds() + delta, display);
-  saveToStorage();
-});
-
-document.getElementById('display-down')?.addEventListener('click', (e) => {
-  if (!changeTime()) return;
-  const delta = e.shiftKey ? 1 : 60;
-  setTime(getTotalSeconds() - delta, display);
-  saveToStorage();
-});
-
-// ─── Start / Stop ────────────────────────────────────────────────
-
-const originalStartText = btnStart?.textContent || 'Start';
-let isStarting = false;
-
-function setStartButtonLoading(loading) {
-  if (!btnStart) return;
-  if (loading) {
-    isStarting = true;
-    btnStart.disabled = true;
-    btnStart.textContent = t('status_loading') || 'Loading...';
-    btnStart.classList.add('loading');
-  } else {
-    isStarting = false;
-    btnStart.disabled = false;
-    btnStart.textContent = originalStartText;
-    btnStart.classList.remove('loading');
-  }
+for (const [id, direction] of [['display-up', 1], ['display-down', -1]]) {
+  $(id)?.addEventListener('click', event => {
+    if (!changeTime()) return;
+    const delta = (event.shiftKey ? 60 : 1) * direction;
+    setTime(getTotalSeconds() + delta, display);
+    saveToStorage();
+  });
 }
 
-async function processStart(currentSound) {
-  try {
-    isStarting = true;
-    setStartButtonLoading(true);
-    statusEl.textContent = t('status_preparing') || 'Preparing...';
-    startSilentLoop();
-
-    setSessionStart(Date.now());
-    setPlannedDuration(getTotalSeconds());
-    setCurrentSoundForLog(getTimerState().currentSound);
-
-    setStartButtonLoading(false);
-
-    startCountdown(display, statusEl, btnStart, btnStop, () => {
-      startSession(display, statusEl, btnStart, btnStop, intervalSelect?.value, currentSound);
-    });
-  } catch (error) {
-    log('Start error:', error);
-    setStartButtonLoading(false);
-    statusEl.textContent = t('status_error') || 'Error';
-  }
-}
-
-// iOS: enable NoSleep synchronously during user gesture
-function handleIOSStart(e) {
-  if (isStarting || btnStart.disabled) return;
-  log('iOS Start');
-  if (!noSleep && NoSleep) noSleep = new NoSleep();
-  if (noSleep) noSleep.enable();
-  const currentSound = document.getElementById('settings-sound')?.value || 'bell';
-  unlockAudio();
-  primeAudio(currentSound);
-  processStart(currentSound);
-}
-
-// Standard handler
-async function handleStandardStart() {
-  if (isStarting || btnStart.disabled) return;
-  log('Standard start');
-  if (!noSleep && NoSleep) noSleep = new NoSleep();
-  if (noSleep) await noSleep.enable();
-  const currentSound = document.getElementById('settings-sound')?.value || 'bell';
-  await unlockAudio();
-  startSilentLoop();
-  processStart(currentSound);
-}
-
-if (btnStart) {
-  if (isIOS) {
-    btnStart.addEventListener('touchstart', handleIOSStart, { passive: false });
-    btnStart.addEventListener('click', handleIOSStart);
-  } else {
-    btnStart.addEventListener('click', handleStandardStart);
-  }
-}
-
-btnStop?.addEventListener('click', () => {
-  try {
-    log('Stop');
-    if (noSleep) noSleep.disable();
-    stopSession(display, statusEl, btnStart, btnStop);
-  } catch (error) {
-    log('Error stopping:', error);
-    btnStart.disabled = false;
-    btnStart.textContent = originalStartText;
-    btnStop.disabled = true;
-    statusEl.textContent = t('status_ready');
-    display.textContent = formatTime(getTotalSeconds());
-  }
-});
-
-// ─── Log Actions ─────────────────────────────────────────────────
-
-document.getElementById('btn-export')?.addEventListener('click', exportCSV);
-
-document.getElementById('btn-import-csv')?.addEventListener('click', () => {
-  document.getElementById('import-csv-file')?.click();
-});
-
-document.getElementById('import-csv-file')?.addEventListener('change', (e) => {
-  const file = e.target.files[0];
-  if (!file) return;
-  importCSV(file,
-    (count) => { alert(t('import_success')?.replace('{count}', count) || `Imported ${count} sessions`); },
-    (err) => { alert((t('import_error') || 'Import error: ') + err); }
-  );
-  e.target.value = '';
-});
-
-document.getElementById('btn-manual-log')?.addEventListener('click', () => {
-  const form = document.getElementById('manual-entry');
-  if (!form) return;
-  if (form.style.display === 'flex') {
-    form.style.display = 'none';
+async function handleStart() {
+  if (isFinishing() || btnStart.disabled) return;
+  if (isTimerRunning()) {
+    await resumeAudio();
     return;
   }
+  btnStart.disabled = true;
+  btnStart.classList.add('loading');
+  btnStart.textContent = t('status_loading');
+  statusEl.textContent = t('status_preparing');
+  setNavigationEnabled(false);
+  const sound = $('settings-sound')?.value || 'bell';
+  try {
+    // startSession unlocks Web Audio directly within this trusted gesture.
+    await startSession(display, statusEl, btnStart, btnStop, {
+      durationSeconds: getTotalSeconds(), sound, intervalMinutes: Number($('interval-select')?.value || 0)
+    });
+  } catch {
+    statusEl.textContent = t('status_error');
+    btnStart.disabled = false;
+    setNavigationEnabled(true);
+  } finally {
+    btnStart.classList.remove('loading');
+    btnStart.textContent = t('btn_start');
+    if (!isTimerRunning() && !isFinishing()) btnStart.disabled = false;
+  }
+}
+
+btnStart?.addEventListener('click', handleStart);
+statusEl?.addEventListener('click', () => {
+  if (isTimerRunning() && document.body.classList.contains('audio-needs-recovery')) {
+    void resumeAudio();
+  }
+});
+statusEl?.addEventListener('keydown', event => {
+  if ((event.key === 'Enter' || event.key === ' ') && document.body.classList.contains('audio-needs-recovery')) {
+    event.preventDefault();
+    void resumeAudio();
+  }
+});
+$('display-wrap')?.addEventListener('click', () => {
+  if (isTimerRunning() && document.body.classList.contains('audio-needs-recovery')) {
+    void resumeAudio();
+  }
+});
+btnStop?.addEventListener('click', () => {
+  stopSession(display, statusEl, btnStart, btnStop);
+  setNavigationEnabled(true);
+  void releaseWakeLock();
+});
+
+$('btn-export')?.addEventListener('click', exportCSV);
+$('btn-import-csv')?.addEventListener('click', () => $('import-csv-file')?.click());
+$('import-csv-file')?.addEventListener('change', event => {
+  const file = event.target.files[0];
+  if (!file) return;
+  importCSV(file,
+    count => { alert(t('import_success').replace('{count}', count)); renderLog(); },
+    error => { alert(`${t('import_error')}: ${error}`); }
+  );
+  event.target.value = '';
+});
+
+$('btn-manual-log')?.addEventListener('click', () => {
+  const form = $('manual-entry');
+  if (!form) return;
+  if (form.style.display === 'flex') { form.style.display = 'none'; return; }
   const now = new Date();
-  const pad = (n) => String(n).padStart(2, '0');
-  document.getElementById('manual-date')?.value && (document.getElementById('manual-date').value = `${now.getFullYear()}-${pad(now.getMonth()+1)}-${pad(now.getDate())}`);
-  document.getElementById('manual-time')?.value && (document.getElementById('manual-time').value = `${pad(now.getHours())}:${pad(now.getMinutes())}`);
-  document.getElementById('manual-duration') && (document.getElementById('manual-duration').value = '');
-  document.getElementById('manual-note') && (document.getElementById('manual-note').value = '');
+  const pad = n => String(n).padStart(2, '0');
+  $('manual-date').value = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+  $('manual-time').value = `${pad(now.getHours())}:${pad(now.getMinutes())}`;
+  $('manual-duration').value = '';
+  $('manual-note').value = '';
   form.style.display = 'flex';
 });
-
-document.getElementById('manual-cancel-btn')?.addEventListener('click', () => {
-  const form = document.getElementById('manual-entry');
-  if (form) form.style.display = 'none';
-});
-
-document.getElementById('manual-save-btn')?.addEventListener('click', () => {
-  const dateVal = document.getElementById('manual-date')?.value;
-  const timeVal = document.getElementById('manual-time')?.value;
-  const durVal = parseInt(document.getElementById('manual-duration')?.value);
-  const noteVal = document.getElementById('manual-note')?.value.trim();
-  if (!durVal || durVal < 1) { alert(t('manual_err_dur')); return; }
-  const pad = (n) => String(n).padStart(2, '0');
-  const now = new Date();
-  const finalDate = dateVal || `${now.getFullYear()}-${pad(now.getMonth()+1)}-${pad(now.getDate())}`;
-  const finalTime = timeVal || '00:00';
-  saveManualSession(finalDate, finalTime, durVal, noteVal);
-  document.getElementById('manual-entry').style.display = 'none';
+$('manual-cancel-btn')?.addEventListener('click', () => { $('manual-entry').style.display = 'none'; });
+$('manual-save-btn')?.addEventListener('click', () => {
+  const date = $('manual-date')?.value;
+  const time = $('manual-time')?.value || '00:00';
+  const duration = Number($('manual-duration')?.value);
+  if (!Number.isInteger(duration) || duration < 1 || duration > 480) { alert(t('manual_err_dur')); return; }
+  if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^\d{2}:\d{2}$/.test(time)) { alert(t('manual_err_date')); return; }
+  const parsed = new Date(`${date}T${time}`);
+  if (Number.isNaN(parsed.getTime())) { alert(t('manual_err_date')); return; }
+  saveManualSession(date, time, duration, $('manual-note')?.value.trim());
+  $('manual-entry').style.display = 'none';
   renderLog();
   alert(t('manual_saved'));
 });
-
-document.getElementById('btn-clear-log')?.addEventListener('click', () => {
+$('btn-clear-log')?.addEventListener('click', () => {
   if (confirm(t('confirm_clear'))) { clearLog(); renderLog(); }
 });
 
-// ─── Test Sound ──────────────────────────────────────────────────
-
-document.getElementById('btn-test-sound')?.addEventListener('click', async () => {
-  const type = document.getElementById('settings-sound')?.value;
+$('btn-test-sound')?.addEventListener('click', async () => {
+  const type = $('settings-sound')?.value;
   if (!type || type === 'none') return;
-  try {
-    await unlockAudio();
-    // Import playSingleSound dynamically to avoid circular deps
-    const { playSingleSound } = await import('./modules/audio.js');
-    await playSingleSound(type);
-  } catch (e) { log('Test sound failed:', e); }
+  const button = $('btn-test-sound');
+  button.disabled = true;
+  try { await playTestSound(type); }
+  catch { statusEl.textContent = t('status_audio_unavailable'); }
+  finally { button.disabled = false; }
 });
 
-// ─── Language Button ─────────────────────────────────────────────
+const langButton = $('btn-lang');
+langButton?.addEventListener('click', () => {
+  const languages = ['en', 'pl', 'zh'];
+  const next = languages[(languages.indexOf(getCurrentLang()) + 1) % languages.length];
+  setLang(next);
+  langButton.textContent = { en: 'EN', pl: 'PL', zh: '中' }[next];
+  loadSettings(isTimerRunning() || isFinishing() ? null : display);
+  if (!isTimerRunning() && !isFinishing()) statusEl.textContent = t('status_ready');
+});
 
-const langButton = document.getElementById('btn-lang');
-if (langButton) {
-  const languages = ['en', 'pl', 'ko'];
-  const langLabels = { en: 'EN', pl: 'PL', ko: 'KO' };
-
-  async function handleLangSwitch() {
-    const current = getCurrentLang();
-    const nextLang = languages[(languages.indexOf(current) + 1) % languages.length];
-    try { await unlockAudio(); } catch {}
-    setLang(nextLang);
-    langButton.textContent = langLabels[nextLang];
-    loadSettings(display);
-    if (!isTimerRunning() && statusEl) statusEl.textContent = t('status_ready');
-  }
-
-  langButton.addEventListener('click', handleLangSwitch);
-  langButton.textContent = langLabels[getCurrentLang()] || 'EN';
+const themeButton = $('btn-theme');
+function setTheme(theme) {
+  document.documentElement.dataset.theme = theme;
+  try { localStorage.setItem('theme', theme); } catch { /* optional */ }
+  themeButton.textContent = theme === 'dark' ? '☀️' : '🌙';
+  const color = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim();
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', color);
 }
+themeButton?.addEventListener('click', () => {
+  setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark');
+});
 
-// ─── Theme Button ────────────────────────────────────────────────
+document.addEventListener('keydown', event => {
+  if (event.repeat || event.target.closest('input, textarea, select, button, [contenteditable="true"]')) return;
+  if (event.code === 'Space') {
+    event.preventDefault();
+    if (isTimerRunning()) btnStop?.click();
+    else btnStart?.click();
+  }
+  if (event.code === 'Escape' && isTimerRunning()) btnStop?.click();
+});
 
-const themeButton = document.getElementById('btn-theme');
-if (themeButton) {
-  const getSavedTheme = () => { try { return localStorage.getItem('theme'); } catch { return null; } };
-  const getSystemTheme = () => window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-  const getCurrentTheme = () => getSavedTheme() || getSystemTheme();
+window.addEventListener('beforeunload', event => {
+  if (isTimerRunning() || isFinishing()) {
+    event.preventDefault();
+    event.returnValue = '';
+  }
+});
 
-  const setTheme = (theme) => {
-    document.documentElement.setAttribute('data-theme', theme);
-    try { localStorage.setItem('theme', theme); } catch {}
-    themeButton.textContent = theme === 'dark' ? '☀️' : '🌙';
+window.addEventListener('pagehide', () => { saveToStorage(); });
 
-    const darkMeta = document.querySelector('meta[name="theme-color"][media="(prefers-color-scheme: dark)"]');
-    const lightMeta = document.querySelector('meta[name="theme-color"][media="(prefers-color-scheme: light)"]');
-    if (darkMeta && lightMeta) {
-      if (theme === 'dark') { darkMeta.removeAttribute('media'); lightMeta.setAttribute('media', '(prefers-color-scheme: light)'); }
-      else { lightMeta.removeAttribute('media'); darkMeta.setAttribute('media', '(prefers-color-scheme: dark)'); }
+function initInstallPrompt() {
+  const banner = $('install-banner');
+  const btn = $('install-banner-btn');
+  const close = $('install-banner-close');
+  const iosWarning = $('ios-warning');
+  const iosClose = $('ios-warning-close');
+
+  if (iosWarning && iosClose) {
+    iosClose.addEventListener('click', () => { iosWarning.hidden = true; });
+    if (isIOS && !isStandalone) {
+      iosWarning.hidden = false;
     }
-  };
-
-  setTheme(getCurrentTheme());
-
-  async function handleThemeSwitch() {
-    try { await unlockAudio(); } catch {}
-    setTheme(getCurrentTheme() === 'dark' ? 'light' : 'dark');
   }
 
-  themeButton.addEventListener('click', handleThemeSwitch);
-}
+  if (!banner || !btn || !close) return;
+  if (isStandalone || isIOS) return;
 
-// ─── iOS Install Banner ──────────────────────────────────────────
-
-(function initIOSBanner() {
-  const dismissed = localStorage.getItem('iosPromptDismissed');
-  if (!isIOS || isStandalone || dismissed) return;
-  const banner = document.getElementById('ios-install-banner');
-  const text = document.getElementById('ios-install-text');
-  const close = document.getElementById('ios-install-close');
-  if (!banner) return;
-  text.textContent = t('ios_install');
-  banner.style.display = 'flex';
-  close?.addEventListener('click', () => { banner.style.display = 'none'; localStorage.setItem('iosPromptDismissed', '1'); });
-})();
-
-// ─── iOS Loading Screen ──────────────────────────────────────────
-
-function showIOSLoadingScreen() {
-  const screen = document.getElementById('ios-loading-screen');
-  if (screen && isIOS && isStandalone) {
-    screen.style.display = 'flex';
-    setTimeout(() => {
-      screen.classList.add('hidden');
-      setTimeout(() => { screen.style.display = 'none'; }, 500);
-    }, 1500);
-  }
-}
-
-// ─── Keyboard Shortcuts ──────────────────────────────────────────
-
-document.addEventListener('keydown', (e) => {
-  if (e.code === 'Space' && !e.target.matches('input, textarea')) {
-    e.preventDefault();
-    if (!btnStart?.disabled) btnStart?.click();
-    else if (!btnStop?.disabled) btnStop?.click();
-  }
-  if (e.code === 'Escape' && isTimerRunning()) btnStop?.click();
-});
-
-// ─── Global Error Handlers ───────────────────────────────────────
-
-window.addEventListener('error', (e) => log('Global error:', e.message));
-window.addEventListener('unhandledrejection', (e) => log('Unhandled rejection:', e.reason));
-
-// ─── Beforeunload Protection ─────────────────────────────────────
-// Prevent accidental page close during active meditation sessions.
-
-window.addEventListener('beforeunload', (e) => {
-  if (isTimerRunning()) {
-    e.preventDefault();
-    e.returnValue = '';
-  }
-});
-
-// ─── Page Lifecycle (iOS freeze/resume) ──────────────────────────
-// Supplement visibilitychange with pagehide/pageshow for iOS Safari
-// which may fire pagehide without visibilitychange when task-switching.
-
-window.addEventListener('pagehide', () => {
-  log('Page hidden (pagehide)');
-});
-
-window.addEventListener('pageshow', (e) => {
-  log('Page shown (pageshow), persisted:', e.persisted);
-  if (e.persisted) {
-    // Page was restored from bfcache — re-acquire audio if needed
-    unlockAudio().catch(() => {});
-  }
-});
-
-// ─── Dimmer Setting Sync ─────────────────────────────────────────
-// Listen for dimmer setting changes and update the module in real time.
-// This avoids settings.js having to know about screen-dimmer.js.
-
-// Dimmer sync: read directly from DOM to avoid state race condition.
-// Must be called AFTER settings.js has attached its own change handler.
-function setupDimmerSync() {
-  const dimmerSelect = document.getElementById('settings-dimmer');
-  if (!dimmerSelect) return;
-
-  function onDimmerChange() {
-    // Read directly from DOM element — always current, no state lag
-    setDimmerEnabled(dimmerSelect.value === 'on');
-  }
-
-  dimmerSelect.addEventListener('change', onDimmerChange);
-
-  // Sync initial value on load
-  setDimmerEnabled(dimmerSelect.value === 'on');
-}
-
-// ─── Debug Helpers (development only) ────────────────────────────
-
-if (DEBUG && typeof window !== 'undefined') {
-  window.SilentBell = {
-    getWakeLockInfo,
-    isTimerRunning,
-    saveToStorage,
-    loadFromStorage,
-    unlockAudio,
-    getAudioMode: async () => {
-      const { getAudioMode } = await import('./modules/audio.js');
-      return getAudioMode();
+  let deferredPrompt = null;
+  window.addEventListener('beforeinstallprompt', event => {
+    if (isAndroid) {
+      event.preventDefault();
+      deferredPrompt = event;
+      banner.hidden = false;
     }
-  };
-}
+  });
 
-// ─── Initialization ──────────────────────────────────────────────
+  close.addEventListener('click', () => {
+    banner.hidden = true;
+    deferredPrompt = null;
+  });
+
+  btn.addEventListener('click', async () => {
+    if (!deferredPrompt) return;
+    banner.hidden = true;
+    deferredPrompt.prompt();
+    try { await deferredPrompt.userChoice; } catch { /* ignored */ }
+    deferredPrompt = null;
+  });
+}
 
 function init() {
-  log('Initializing Silent Bell v1.4.0...');
-  log('Platform:', isIOS ? 'iOS' : 'Desktop');
-  log('Standalone:', isStandalone);
-
   initI18n();
   loadFromStorage();
   initSettingsRefs();
   loadSettings(display);
   setupSettingsListeners(display);
-  setupDimmerSync();  // After settings listeners — reads DOM directly
+
   initDragHandler();
   saveToStorage();
+  const savedTheme = (() => { try { return localStorage.getItem('theme'); } catch { return null; } })();
+  setTheme(savedTheme || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
+  langButton.textContent = { en: 'EN', pl: 'PL', zh: '中' }[getCurrentLang()];
+  const restored = initTimer({ displayEl: display, statusEl, btnStart, btnStop });
+  setNavigationEnabled(!restored);
+  initInstallPrompt();
 
-  // Preload default sound set
-  preloadSoundSet('bell').catch(() => {});
-
-  // Visibility change: re-acquire audio when coming back,
-  // and force an immediate timer check in case setInterval was
-  // throttled while the screen was off.
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') {
-      unlockAudio().catch(() => {});
-    }
-  });
-
-  // iOS-specific setup
-  if (isIOS) {
-    showIOSLoadingScreen();
-  }
-
-  log('Silent Bell initialized');
+  // Development/test inspection is read-only; it is not required by the app.
+  window.SilentBell = Object.freeze({ getAudioInfo, getActiveSession, isTimerRunning, isFinishing });
 }
 
-if (document.readyState === 'loading') {
-  document.addEventListener('DOMContentLoaded', init);
-} else {
-  init();
-}
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+else init();

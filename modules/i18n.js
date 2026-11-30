@@ -30,8 +30,7 @@ const translations = {
     notes_on: 'Enabled',
     notes_off: 'Disabled',
     sound_bell: 'Temple Bell',
-    sound_bell_high: 'High Bell',
-    sound_chugpi: 'Chugpi',
+    sound_bowl: 'Singing Bowl',
     sound_none: 'None',
     interval_none: 'None',
     log_sessions: 'Sessions',
@@ -44,10 +43,6 @@ const translations = {
     log_avg_daily: 'Avg daily',
     log_avg_daily_all: 'Avg daily (all days)',
     log_include_empty: 'Include days with no meditation',
-    settings_dimmer: 'Dim screen during meditation',
-    dimmer_on: 'Enabled',
-    dimmer_off: 'Disabled',
-    dimmer_hint: 'Tap to view timer',
     chart_last7: 'Last 7 days',
     chart_avg_weekday: 'Avg / weekday',
     note_placeholder: 'Notes (optional)',
@@ -61,7 +56,14 @@ const translations = {
     export_error: 'Nothing to export',
     import_success: 'Imported {count} sessions from CSV',
     import_error: 'Could not import CSV',
-    ios_install: 'To install: tap Share then "Add to Home Screen"'
+    settings_volume: 'Volume',
+    btn_resume_audio: 'Restore audio',
+    manual_cancel: 'Cancel',
+    manual_err_date: 'Please enter a valid date and time',
+    status_audio_warning: 'Audio paused — keep the app open to restore sound',
+    status_audio_tap: 'Tap here to restore audio',
+    status_audio_unavailable: 'Audio is unavailable. Check browser audio permission',
+    settings_background_hint: 'Best with the installed app and background audio allowed. Screen can stay off during meditation. Lock-screen reliability depends on Android and Chrome; test before relying on a bell.'
   },
   pl: {
     nav_timer: 'Timer',
@@ -91,8 +93,7 @@ const translations = {
     notes_on: 'Włączone',
     notes_off: 'Wyłączone',
     sound_bell: 'Dzwon świątynny',
-    sound_bell_high: 'Wysoki dzwon',
-    sound_chugpi: 'Chugpi',
+    sound_bowl: 'Misa tybetańska',
     sound_none: 'Brak',
     interval_none: 'Brak',
     log_sessions: 'Sesje',
@@ -105,10 +106,6 @@ const translations = {
     log_avg_daily: 'Śr. dzienna',
     log_avg_daily_all: 'Śr. dzienna (wszystkie dni)',
     log_include_empty: 'Uwzględnij dni bez medytacji',
-    settings_dimmer: 'Przyciemnij ekran podczas medytacji',
-    dimmer_on: 'Włączone',
-    dimmer_off: 'Wyłączone',
-    dimmer_hint: 'Dotknij, by zobaczyć timer',
     chart_last7: 'Ostatnie 7 dni',
     chart_avg_weekday: 'Śr. / dzień tyg.',
     note_placeholder: 'Notatki (opcjonalnie)',
@@ -122,72 +119,81 @@ const translations = {
     export_error: 'Nic do wyeksportowania',
     import_success: 'Zaimportowano {count} sesji z CSV',
     import_error: 'Nie udało się zaimportować CSV',
-    ios_install: 'Aby zainstalować: dotknij Udostępnij, potem "Dodaj do ekranu głównego"'
+    settings_volume: 'Głośność',
+    btn_resume_audio: 'Przywróć dźwięk',
+    manual_cancel: 'Anuluj',
+    manual_err_date: 'Podaj prawidłową datę i godzinę',
+    status_audio_warning: 'Dźwięk wstrzymany — otwórz aplikację, aby go przywrócić',
+    status_audio_tap: 'Dotknij tutaj, aby przywrócić dźwięk',
+    status_audio_unavailable: 'Dźwięk niedostępny. Sprawdź uprawnienia przeglądarki',
+    settings_background_hint: 'Najlepiej używać zainstalowanej aplikacji z dozwolonym dźwiękiem w tle. Ekran może pozostać wyłączony podczas medytacji. Niezawodność po zablokowaniu zależy od Androida i Chrome; przetestuj przed medytacją.'
   },
-  ko: {
-    nav_timer: '타이머',
-    nav_log: '기록',
-    nav_settings: '설정',
-    btn_start: '시작',
-    btn_stop: '중지',
-    btn_save: '저장',
-    btn_clear: '기록 삭제',
-    btn_export: 'CSV 낳기',
-    btn_import: 'CSV 가져오기',
-    btn_manual: '수동 기록',
-    btn_test: '소리 테스트',
-    status_ready: '준비',
-    status_loading: '로딩 중...',
-    status_preparing: '오디오 준비 중...',
-    status_meditating: '명상 중...',
-    status_complete: '세션 완료 🙏',
-    status_stopped: '중단됨',
-    status_prepare: '준비하세요... {secs}초',
-    status_error: '오류 - 재시도하려면 탭하세요',
-    settings_duration: '기본 시간 (분)',
-    settings_sound: '소리',
-    settings_interval: '간격 벨 (분)',
-    settings_prepare: '준비 카운트다운 (초)',
-    settings_notes: '세션 메모',
-    notes_on: '사용',
-    notes_off: '사용 안함',
-    sound_bell: '절 종',
-    sound_bell_high: '높은 종',
-    sound_chugpi: 'Chugpi',
-    sound_none: '없음',
-    interval_none: '없음',
-    log_sessions: '세션',
-    log_total: '총계',
-    log_completed: '완료',
-    log_planned: '계획',
-    log_stopped: '(중단)',
-    log_manual: '수동',
-    log_days: '일',
-    log_avg_daily: '일일 평균',
-    log_avg_daily_all: '일일 평균 (전체 일수)',
-    log_include_empty: '명상하지 않은 날 포함',
-    settings_dimmer: '명상 중 화면 어둡게',
-    dimmer_on: '사용',
-    dimmer_off: '사용 안함',
-    dimmer_hint: '타이머 복원 터치',
-    chart_last7: '최근 7일',
-    chart_avg_weekday: '요일별 평균',
-    note_placeholder: '세션은 어땠나요?',
-    note_save: '저장',
-    manual_title: '수동 세션 기록',
-    manual_saved: '세션이 저장되었습니다',
-    manual_err_dur: '유효한 시간을 입력하세요',
-    confirm_clear: '모든 기록을 삭제하시겠습니까? 이 작업은 취소할 수 없습니다.',
-    confirm_delete: '이 세션을 삭제하시겠습니까? 이 작업은 취소할 수 없습니다.',
-    export_success: '{count}개 세션을 CSV로 낳았습니다',
-    export_error: '낳을 내용이 없습니다',
-    import_success: 'CSV에서 {count}개 세션을 가져왔습니다',
-    import_error: 'CSV를 가져올 수 없습니다',
-    ios_install: '설치하려면: 공유를 탭한 후 "홈 화면에 추가"를 선택하세요'
+  zh: {
+    nav_timer: '定時器',
+    nav_log: '紀錄',
+    nav_settings: '設定',
+    btn_start: '開始',
+    btn_stop: '停止',
+    btn_save: '儲存',
+    btn_clear: '清除紀錄',
+    btn_export: '匯出 CSV',
+    btn_import: '匯入 CSV',
+    btn_manual: '手動記錄',
+    btn_test: '測試聲音',
+    status_ready: '準備就緒',
+    status_loading: '載入中...',
+    status_preparing: '準備音訊...',
+    status_meditating: '入定中...',
+    status_complete: '禪修完成，感謝您 🙏',
+    status_stopped: '提早停止',
+    status_prepare: '準備... {secs}秒',
+    status_error: '錯誤，輕觸重試',
+    settings_duration: '預設時間（分）',
+    settings_sound: '聲音',
+    settings_interval: '間隔鐘聲（分）',
+    settings_prepare: '倒數準備（秒）',
+    settings_notes: '會議備註',
+    notes_on: '啟用',
+    notes_off: '停用',
+    sound_bell: '廟鐘',
+    sound_bowl: '鉤鉤',
+    sound_none: '無',
+    interval_none: '無',
+    log_sessions: '次數',
+    log_total: '總時長',
+    log_completed: '完成',
+    log_planned: '計畫',
+    log_stopped: '（已停止）',
+    log_manual: '手動',
+    log_days: '天',
+    log_avg_daily: '每日平均',
+    log_avg_daily_all: '每日平均（含空白日）',
+    log_include_empty: '包含未禪修的日子',
+    chart_last7: '過去 7 天',
+    chart_avg_weekday: '平均 / 週間',
+    note_placeholder: '備註（選填）',
+    note_save: '儲存',
+    manual_title: '手動記錄座次',
+    manual_saved: '已儲存座次',
+    manual_err_dur: '請輸入有效的時長',
+    confirm_clear: '確定清除所有座次紀錄？此操作無法復原。',
+    confirm_delete: '確定刪除此座次？此操作無法復原。',
+    export_success: '已匯出 {count} 筆座次至 CSV',
+    export_error: '沒有可匯出的資料',
+    import_success: '已從 CSV 匯入 {count} 筆座次',
+    import_error: '無法匯入 CSV',
+    settings_volume: '音量',
+    btn_resume_audio: '恢復音訊',
+    manual_cancel: '取消',
+    manual_err_date: '請輸入有效的日期與時間',
+    status_audio_warning: '音訊已暫停，請保持應用程式開啟以恢復',
+    status_audio_tap: '輕觸此處以恢復音訊',
+    status_audio_unavailable: '音訊無法使用，請檢查瀏覽器音訊權限',
+    settings_background_hint: '建議安裝應用程式並允許背景音訊。禪修時螢幕可保持關閉。螢幕鎖定後的穩定性取決於 Android 和 Chrome，請先測試。'
   }
 };
 
-let currentLang = localStorage.getItem('lang') || 'en';
+let currentLang = (() => { try { return localStorage.getItem('lang') || 'en'; } catch { return 'en'; } })();
 if (!translations[currentLang]) currentLang = 'en';
 
 export function t(key) {
@@ -197,20 +203,25 @@ export function getCurrentLang() { return currentLang; }
 export function setLang(lang) {
   if (translations[lang]) {
     currentLang = lang;
-    localStorage.setItem('lang', lang);
+    try { localStorage.setItem('lang', lang); } catch { /* storage is optional */ }
     updatePageText();
+    document.documentElement.lang = lang;
   }
 }
 
 function updatePageText() {
+  document.documentElement.lang = currentLang;
   document.querySelectorAll('[data-i18n]').forEach(el => {
     const key = el.dataset.i18n;
     if (key) el.textContent = t(key);
   });
+  document.querySelectorAll('[data-i18n-placeholder]').forEach(el => {
+    el.placeholder = t(el.dataset.i18nPlaceholder);
+  });
 }
 
 export function initI18n() {
-  if (!translations[currentLang]) { currentLang = 'en'; localStorage.setItem('lang', 'en'); }
+  if (!translations[currentLang]) { currentLang = 'en'; try { localStorage.setItem('lang', 'en'); } catch { /* optional */ } }
   updatePageText();
 }
 

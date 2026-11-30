@@ -1,98 +1,49 @@
-const CACHE = 'silent-bell-v22';
+const CACHE = 'silent-bell-v2.1.1-android';
+const BASE = new URL('./', self.registration.scope);
 const ASSETS = [
-  '/',
-  'index.html',
-  'style.css',
-  'app.js',
-  'manifest.json',
-  'icon-192.png',
-  'icon-512.png',
-  'NoSleep.min.js',
-  // Audio (MP3-based, iOS-primed)
-  'modules/audio.js',
-  'modules/ios-audio.js',
-  // Core modules
-  'modules/timer.js',
-  'modules/state.js',
-  'modules/log.js',
-  'modules/settings.js',
-  'modules/i18n.js',
-  // Platform & utilities
-  'modules/platform.js',
-  'modules/wakelock.js',
-  'modules/silent-loop.js',
-  'modules/debounced-drag.js',
-  'modules/storage.js',
-  'modules/screen-dimmer.js',
-  // Audio files
-  'sounds/sequence_bell_start.mp3',
-  'sounds/sequence_bell_interval.mp3',
-  'sounds/sequence_bell_end.mp3',
-  'sounds/sequence_bell_high_start.mp3',
-  'sounds/sequence_bell_high_interval.mp3',
-  'sounds/sequence_bell_high_end.mp3',
-  'sounds/sequence_chugpi_start.mp3',
-  'sounds/sequence_chugpi_interval.mp3',
-  'sounds/sequence_chugpi_end.mp3',
-  'sounds/chugpi.mp3',
-  'sounds/temple_bell_standard.mp3',
-  'sounds/temple_bell_high.mp3',
-  'sounds/singing_bowl_edge.mp3',
-  'sounds/singing_bowl_edge_high.mp3'
-];
+  './', 'index.html', 'style.css', 'app.js', 'manifest.json', 'icon-192.png', 'icon-512.png', 'favicon.ico',
+  'modules/audio-engine.js', 'modules/timer.js', 'modules/timing.js', 'modules/state.js',
+  'modules/log.js', 'modules/csv.js', 'modules/settings.js', 'modules/i18n.js',
+  'modules/platform.js', 'modules/wakelock.js', 'modules/debounced-drag.js'
+].map(path => new URL(path, BASE).href);
 
-self.addEventListener('install', e => {
-  e.waitUntil(
-    caches.open(CACHE).then(c => {
-      return Promise.all(
-        ASSETS.map(url =>
-          fetch(url, { cache: 'no-cache' })
-            .then(response => {
-              if (response.ok) return c.put(url, response);
-              console.warn(`Failed to cache: ${url}`);
-            })
-            .catch(err => { console.warn(`Error caching ${url}:`, err.message); })
-        )
-      );
-    }).catch(err => console.warn('Cache install failed:', err))
-  );
-  self.skipWaiting();
+self.addEventListener('install', event => {
+  event.waitUntil((async () => {
+    const cache = await caches.open(CACHE);
+    await cache.addAll(ASSETS); // fail installation rather than cache a broken app
+    await self.skipWaiting();
+  })());
 });
 
-self.addEventListener('activate', e => {
-  e.waitUntil(
-    caches.keys().then(keys =>
-      Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k)))
-    )
-  );
-  self.clients.claim();
+self.addEventListener('activate', event => {
+  event.waitUntil((async () => {
+    const keys = await caches.keys();
+    await Promise.all(keys.filter(key => key.startsWith('silent-bell-') && key !== CACHE).map(key => caches.delete(key)));
+    await self.clients.claim();
+  })());
 });
 
-self.addEventListener('fetch', e => {
-  if (e.request.method !== 'GET') return;
-  if (!e.request.url.startsWith(self.location.origin)) return;
+async function networkFirst(request) {
+  try {
+    const response = await fetch(request);
+    if (response.ok && response.type === 'basic') {
+      const cache = await caches.open(CACHE);
+      await cache.put(request, response.clone());
+    }
+    return response;
+  } catch {
+    return (await caches.match(request, { ignoreSearch: request.mode === 'navigate' })) ||
+      (request.mode === 'navigate' ? caches.match(new URL('index.html', BASE).href) : undefined) ||
+      new Response('Offline', { status: 503, headers: { 'Content-Type': 'text/plain' } });
+  }
+}
 
-  const isAudioFile = e.request.url.match(/\.(mp3|wav|ogg|m4a)$/i);
-
-  e.respondWith(
-    caches.match(e.request).then(cached => {
-      // Serve cached immediately, update in background
-      const fetchPromise = fetch(e.request).then(response => {
-        if (response.ok && response.type !== 'opaque') {
-          const copy = response.clone();
-          caches.open(CACHE).then(c => c.put(e.request, copy)).catch(() => {});
-        }
-        return response;
-      }).catch(() => cached);
-
-      return cached || fetchPromise.catch(() => {
-        if (e.request.mode === 'navigate') return caches.match('index.html');
-        return new Response(isAudioFile ? 'Audio offline' : 'Offline', { status: 503 });
-      });
-    })
-  );
+self.addEventListener('fetch', event => {
+  if (event.request.method !== 'GET') return;
+  const url = new URL(event.request.url);
+  if (url.origin !== self.location.origin || url.pathname.startsWith(new URL('./', BASE).pathname + 'tests/')) return;
+  event.respondWith(networkFirst(event.request));
 });
 
-self.addEventListener('message', e => {
-  if (e.data === 'skipWaiting') self.skipWaiting();
-});
+// A service worker cannot provide an Android exact alarm or keep a killed page
+// alive. Audio scheduling and persisted recovery are implemented in the app.

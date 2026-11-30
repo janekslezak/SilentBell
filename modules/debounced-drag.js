@@ -226,12 +226,13 @@ class DragHandler {
       this.rafId = null;
     }
     
-    if (this.smoothedValue !== this.currentValue) {
-      this._applyValue(Math.round(this.smoothedValue));
-    }
+    // Commit the target instead of an intermediate smoothing value.
+    this.smoothedValue = this.targetValue;
+    this.currentValue = Math.round(this.targetValue);
+    this._applyValue(this.currentValue);
     
     this.onEnd({
-      finalValue: Math.round(this.smoothedValue),
+      finalValue: this.currentValue,
       startValue: this.startValue,
       unit: this.dragUnit
     });
@@ -241,7 +242,7 @@ class DragHandler {
     const now = performance.now();
     const elapsed = now - this.lastUpdateTime;
     
-    if (elapsed < this.config.throttleMs || 16) {
+    if (elapsed < (this.config.throttleMs ?? 16)) {
       if (!this.rafId) {
         this.rafId = requestAnimationFrame(() => {
           this.rafId = null;

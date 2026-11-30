@@ -1,50 +1,22 @@
 {
   "name": "Silent Bell",
   "short_name": "Silent Bell",
-  "description": "Minimalist meditation timer with offline audio support",
-  "start_url": "/",
-  "scope": "/",
+  "description": "A private meditation timer with generated audio and offline support for Android"
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#111820",
-  "theme_color": "#111820",
-  "categories": ["health", "lifestyle", "meditation"],
+  "background_color": "#1c1b19",
+  "theme_color": "#1c1b19",
+  "categories": ["health", "lifestyle"],
   "lang": "en",
   "dir": "ltr",
   "icons": [
-    {
-      "src": "icon-192.png",
-      "sizes": "192x192",
-      "type": "image/png",
-      "purpose": "any"
-    },
-    {
-      "src": "icon-192.png",
-      "sizes": "192x192",
-      "type": "image/png",
-      "purpose": "maskable"
-    },
-    {
-      "src": "icon-512.png",
-      "sizes": "512x512",
-      "type": "image/png",
-      "purpose": "any"
-    },
-    {
-      "src": "icon-512.png",
-      "sizes": "512x512",
-      "type": "image/png",
-      "purpose": "maskable"
-    }
-  ],
-  "shortcuts": [
-    {
-      "name": "Start 20min Session",
-      "short_name": "20min",
-      "description": "Start a 20-minute meditation session",
-      "url": "/?duration=20",
-      "icons": [{ "src": "icon-192.png", "sizes": "192x192" }]
-    }
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ],
   "prefer_related_applications": false
 }

@@ -3,6 +3,7 @@
 
 import { t, getCurrentLang } from './i18n.js';
 import { get, set, saveToStorage } from './state.js';
+import { encodeCSV, decodeCSV } from './csv.js';
 
 let sessionStart = null;
 let plannedDuration = 0;
@@ -21,8 +22,10 @@ export function setCurrentSoundForLog(sound) { currentSound = sound; }
 // ─── Safe Storage with Quota Protection ──────────────────────────
 
 function safeRead() {
-  try { return JSON.parse(localStorage.getItem(STORAGE_KEY)) || []; }
-  catch { return []; }
+  try {
+    const value = JSON.parse(localStorage.getItem(STORAGE_KEY));
+    return Array.isArray(value) ? value.filter(s => s && typeof s === 'object' && Number.isFinite(s.id) && Number.isFinite(Number(s.actual))).slice(0, MAX_SESSIONS).map(s => ({ ...s, actual: Number(s.actual), planned: Number(s.planned) || 0, note: String(s.note || '').slice(0, 200) })) : [];
+  } catch { return []; }
 }
 
 function safeWrite(sessions) {
@@ -38,7 +41,7 @@ function safeWrite(sessions) {
     if (e.name === 'QuotaExceededError') {
       console.warn('[Log] Storage quota exceeded, removing older sessions');
       try {
-        sessions = sessions.slice(0, Math.floor(sessions.length / 2));
+        sessions = sessions.slice(0, Math.max(1, Math.floor(sessions.length / 2)));
         localStorage.setItem(STORAGE_KEY, JSON.stringify(sessions));
         return true;
       } catch { /* fall through */ }
@@ -96,13 +99,21 @@ function _getIncludeEmptyDays() {
   return get('settings.includeEmptyDays') === true;
 }
 
-export function computeAvgDaily(sessions) {
+export function computeAvgDaily(sessions, includeEmptyDays = false) {
   if (!sessions.length) return 0;
 
-  if (_getIncludeEmptyDays()) {
-    let firstTimestamp = Infinity;
-    sessions.forEach(s => { if (s.id && s.id < firstTimestamp) firstTimestamp = s.id; });
-    if (firstTimestamp === Infinity) return 0;
+  const validSessions = sessions.filter(s =>
+    s && typeof s === 'object' &&
+    Number.isFinite(s.id) && s.id > 0 &&
+    Number.isFinite(Number(s.actual))
+  );
+
+  const completedSessions = validSessions.filter(s => s.completed);
+  const totalSecs = completedSessions.reduce((sum, s) => sum + Number(s.actual), 0);
+
+  if (includeEmptyDays) {
+    const firstTimestamp = validSessions.reduce((min, s) => Math.min(min, s.id), Infinity);
+    if (!Number.isFinite(firstTimestamp)) return 0;
 
     const firstDate = new Date(firstTimestamp);
     const today = new Date();
@@ -110,21 +121,16 @@ export function computeAvgDaily(sessions) {
     today.setHours(0, 0, 0, 0);
     const dayCount = Math.max(1, Math.round((today - firstDate) / 86400000) + 1);
 
-    let totalSecs = 0;
-    sessions.forEach(s => { if (s.completed) totalSecs += s.actual; });
     return Math.round(totalSecs / dayCount);
   }
 
-  const dateSet = {};
-  let totalSecs = 0;
-  sessions.forEach(s => {
-    if (!s.completed) return;
+  const dateSet = new Set();
+  completedSessions.forEach(s => {
     const d = new Date(s.id);
     const k = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-    dateSet[k] = true;
-    totalSecs += s.actual;
+    dateSet.add(k);
   });
-  const uniqueDays = Object.keys(dateSet).length;
+  const uniqueDays = dateSet.size;
   return uniqueDays > 0 ? Math.round(totalSecs / uniqueDays) : 0;
 }
 
@@ -141,7 +147,7 @@ function getChartColors() {
 
 function buildEmptyChart(svgW, H, LH, TOPH, colors) {
   const W = 7, BW = 28, GAP = 8;
-  const locale = { pl: 'pl-PL', ko: 'ko-KR', en: 'en-GB' }[getCurrentLang()] || 'en-GB';
+  const locale = { pl: 'pl-PL', zh: 'zh-Hant', en: 'en-GB' }[getCurrentLang()] || 'en-GB';
   let bars = '';
   for (let i = 0; i < 7; i++) {
     const x = i * (BW + GAP);
@@ -159,7 +165,7 @@ export function buildWeekChart(sessions) {
   const W = 7, BW = 28, GAP = 8, H = 56, LH = 18, TOPH = 16;
   const svgW = W * (BW + GAP) - GAP;
   const colors = getChartColors();
-  const locale = { pl: 'pl-PL', ko: 'ko-KR', en: 'en-GB' }[getCurrentLang()] || 'en-GB';
+  const locale = { pl: 'pl-PL', zh: 'zh-Hant', en: 'en-GB' }[getCurrentLang()] || 'en-GB';
 
   const dayMins = {};
   const days = [];
@@ -175,7 +181,7 @@ export function buildWeekChart(sessions) {
   sessions.forEach(s => {
     const d = new Date(s.id);
     const k = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-    if (dayMins[k] !== undefined) dayMins[k] += Math.round(s.actual / 60);
+    if (dayMins[k] !== undefined) dayMins[k] += Math.round((Number(s.actual) || 0) / 60);
   });
 
   const maxM = Math.max(1, Math.max(...days.map(d => dayMins[d.key])));
@@ -201,7 +207,7 @@ export function buildWeekdayAverageChart(sessions) {
   const W = 7, BW = 28, GAP = 8, H = 56, LH = 18, TOPH = 16;
   const svgW = W * (BW + GAP) - GAP;
   const colors = getChartColors();
-  const locale = { pl: 'pl-PL', ko: 'ko-KR', en: 'en-GB' }[getCurrentLang()] || 'en-GB';
+  const locale = { pl: 'pl-PL', zh: 'zh-Hant', en: 'en-GB' }[getCurrentLang()] || 'en-GB';
 
   const weekdayData = [];
   const uniqueDates = [];
@@ -223,9 +229,10 @@ export function buildWeekdayAverageChart(sessions) {
   sessions.forEach(s => {
     if (!s.completed) return;
     const d = new Date(s.id);
+    if (Number.isNaN(d.getTime())) return;
     const dayIndex = d.getDay();
     const mondayFirst = (dayIndex + 6) % 7;
-    weekdayData[mondayFirst].total += s.actual;
+    weekdayData[mondayFirst].total += Number(s.actual) || 0;
     const dateStr = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
     uniqueDates[mondayFirst].add(dateStr);
   });
@@ -278,7 +285,7 @@ function _setIncludeEmptyDays(enabled) {
 
 export function renderLog() {
   const sessions = getSessions();
-  const totalSecs = sessions.reduce((a, s) => a + s.actual, 0);
+  const totalSecs = sessions.reduce((a, s) => a + (Number(s.actual) || 0), 0);
   const totalH = Math.floor(totalSecs / 3600);
   const totalM = Math.floor((totalSecs % 3600) / 60);
   const streak = computeStreak(sessions);
@@ -289,7 +296,7 @@ export function renderLog() {
   const summaryEl = document.getElementById('log-summary');
   if (summaryEl) {
     const streakHtml = streak > 0 ? ` \u00A0🔥 <strong>${streak}</strong> ${t('log_days')}` : '';
-    const avgDailySecs = computeAvgDaily(sessions);
+    const avgDailySecs = computeAvgDaily(sessions, includeEmpty);
     const avgDailyM = Math.floor(avgDailySecs / 60);
     const avgLabel = includeEmpty ? (t('log_avg_daily_all') || 'Avg daily (all days)') : (t('log_avg_daily') || 'Avg daily');
     const avgDailyHtml = sessions.length > 0 ? ` \u00A0|\u00A0 ${avgLabel}: <strong>${avgDailyM}m</strong>` : '';
@@ -401,47 +408,62 @@ export function renderLog() {
 
 // ─── Save / Notes ────────────────────────────────────────────────
 
-export function saveSession(completed, actualSecs, note) {
+export function saveSession(completed, actualSecs, note, details = {}) {
   const sessions = safeRead();
-  sessions.unshift({
-    id: Date.now(),
-    date: new Date(sessionStart).toLocaleDateString({ pl: 'pl-PL', ko: 'ko-KR', en: 'en-GB' }[getCurrentLang()] || 'en-GB'),
-    startTime: new Date(sessionStart).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }),
-    planned: plannedDuration,
-    actual: actualSecs !== undefined ? actualSecs : plannedDuration,
+  const startedAt = details.startedAt ?? sessionStart ?? Date.now();
+  const id = details.id ?? Date.now();
+  const existing = sessions.find(s => details.completionId !== undefined && s.completionId === details.completionId);
+  if (existing) return existing.id;
+  const locale = { pl: 'pl-PL', zh: 'zh-Hant', en: 'en-GB' }[getCurrentLang()] || 'en-GB';
+  const entry = {
+    id,
+    date: new Date(startedAt).toLocaleDateString(locale),
+    startTime: new Date(startedAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }),
+    planned: details.planned ?? plannedDuration,
+    actual: actualSecs !== undefined ? actualSecs : (details.planned ?? plannedDuration),
     completed,
-    sound: currentSound,
-    note: note || ''
-  });
-  safeWrite(sessions);
+    sound: details.sound || currentSound,
+    note: String(note || '').slice(0, 200),
+    ...(details.completionId !== undefined ? { completionId: details.completionId } : {})
+  };
+  sessions.unshift(entry);
+  if (!safeWrite(sessions)) return null;
+  return id;
 }
 
-export function showNoteField(completed, actualSecs) {
+export function showNoteField(completed, actualSecs, note = '', details = {}) {
   const wrap = document.getElementById('note-wrap');
   const input = document.getElementById('note-input');
   const btn = document.getElementById('note-save-btn');
-  if (!wrap) { saveSession(completed, actualSecs, ''); return; }
-
-  let saved = false;
-  input.value = '';
+  // Persist immediately; an optional note must never gate saving a session.
+  const id = saveSession(completed, actualSecs, note, details);
+  if (id === null) return null;
+  if (!wrap || !input || !btn) return id;
+  input.value = note;
   input.placeholder = t('note_placeholder');
   btn.textContent = t('note_save');
   wrap.style.display = 'flex';
-  input.focus();
+  let saved = false;
 
   function doSave() {
     if (saved) return;
     saved = true;
     wrap.style.display = 'none';
-    saveSession(completed, actualSecs, input.value.trim());
+    const sessions = safeRead();
+    const entry = sessions.find(s => s.id === id);
+    if (entry) {
+      entry.note = String(input.value.trim()).slice(0, 200);
+      safeWrite(sessions);
+    }
+    btn.onclick = null;
+    input.onkeydown = null;
+    input.onblur = null;
   }
 
   btn.onclick = doSave;
-  input.onkeydown = (e) => { if (e.key === 'Enter') doSave(); };
-  input.onblur = () => { setTimeout(doSave, 200); };
-  document.querySelectorAll('.nav-btn').forEach(b => {
-    b.addEventListener('click', doSave, { once: true });
-  });
+  input.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); doSave(); } };
+  input.onblur = () => { setTimeout(doSave, 150); };
+  return id;
 }
 
 // ─── CSV Export / Import ─────────────────────────────────────────
@@ -450,63 +472,59 @@ export function exportCSV() {
   const sessions = safeRead();
   if (!sessions.length) { alert(t('export_error')); return; }
   const rows = [['Date', 'Start', 'Planned (s)', 'Actual (s)', 'Completed', 'Sound', 'Note']].concat(
-    sessions.map(s => [s.date, s.startTime, s.planned, s.actual, s.completed, s.sound, '"' + (s.note || '').split('"').join('""') + '"'])
+    sessions.map(s => [s.date, s.startTime, s.planned, s.actual, s.completed, s.sound, s.note || ''])
   );
-  const csv = rows.map(r => r.join(',')).join('\n');
+  const blob = new Blob(['\uFEFF', encodeCSV(rows)], { type: 'text/csv;charset=utf-8' });
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
+  a.href = URL.createObjectURL(blob);
   a.download = 'meditation_log_' + new Date().toISOString().split('T')[0] + '.csv';
   a.click();
-  log('CSV exported:', sessions.length);
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
 export function importCSV(file, onSuccess, onError) {
+  if (file.size > 2 * 1024 * 1024) { onError('CSV is too large'); return; }
   const reader = new FileReader();
-  reader.onload = (ev) => {
+  reader.onload = event => {
     try {
-      const lines = ev.target.result.split(/\r?\n/).filter(l => l.trim());
-      const header = lines[0].split(',');
+      const rows = decodeCSV(event.target.result);
+      if (rows.length < 2) throw new Error('No rows found');
+      const header = rows[0];
       const col = name => header.findIndex(h => h.trim().toLowerCase() === name.toLowerCase());
       const iDate = col('date'), iStart = col('start'), iPlanned = col('planned (s)');
       const iActual = col('actual (s)'), iCompleted = col('completed'), iSound = col('sound'), iNote = col('note');
       if (iDate < 0 || iActual < 0) throw new Error('Unrecognised CSV format');
-
       const imported = [];
-      for (let i = 1; i < lines.length; i++) {
-        const parts = [];
-        const line = lines[i];
-        let inQ = false, cur = '';
-        for (let c = 0; c < line.length; c++) {
-          const ch = line[c];
-          if (ch === '"') inQ = !inQ;
-          else if (ch === ',' && !inQ) { parts.push(cur); cur = ''; }
-          else cur += ch;
-        }
-        parts.push(cur);
-
-        const actual = parseInt(parts[iActual]) || 0;
-        const planned = iPlanned >= 0 ? (parseInt(parts[iPlanned]) || actual) : actual;
+      for (let i = 1; i < Math.min(rows.length, MAX_SESSIONS + 1); i++) {
+        const parts = rows[i];
+        const actual = Number.parseInt(parts[iActual], 10);
+        if (!Number.isFinite(actual) || actual < 0 || actual > 172800) continue;
+        const plannedValue = iPlanned >= 0 ? Number.parseInt(parts[iPlanned], 10) : actual;
+        const planned = Number.isFinite(plannedValue) && plannedValue >= 0 && plannedValue <= 172800 ? plannedValue : actual;
         const completed = iCompleted >= 0 ? parts[iCompleted].trim().toLowerCase() === 'true' : true;
-        const note = iNote >= 0 ? parts[iNote].trim() : '';
-        const dateStr = iDate >= 0 ? parts[iDate].trim() : '';
-        const startStr = iStart >= 0 ? parts[iStart].trim() : '00:00';
-        const id = parseDateToTimestamp(dateStr, startStr) || Date.now() - (lines.length - i) * 1000;
-
-        imported.push({ id, date: dateStr, startTime: startStr, planned, actual, completed, sound: iSound >= 0 ? parts[iSound].trim() : 'bell', note });
+        const note = iNote >= 0 ? parts[iNote].slice(0, 200) : '';
+        const dateStr = parts[iDate]?.trim() || '';
+        const startStr = iStart >= 0 ? (parts[iStart]?.trim() || '00:00') : '00:00';
+        const id = parseDateToTimestamp(dateStr, startStr);
+        if (!id) continue;
+        imported.push({
+          id, date: dateStr, startTime: startStr, planned, actual, completed,
+          sound: ['bell', 'bowl', 'none'].includes(parts[iSound]?.trim()) ? parts[iSound].trim() : 'bell', note
+        });
       }
-
-      if (!imported.length) throw new Error('No rows found');
-
-      const existing = safeRead();
-      const merged = existing.slice();
-      imported.forEach(s => { if (!merged.find(x => x.id === s.id)) merged.push(s); });
+      if (!imported.length) throw new Error('No valid rows found');
+      const merged = safeRead();
+      let added = 0;
+      imported.forEach(entry => {
+        if (!merged.some(existing => existing.id === entry.id)) { merged.push(entry); added++; }
+      });
       merged.sort((a, b) => b.id - a.id);
-      safeWrite(merged);
+      if (!safeWrite(merged)) throw new Error('Could not save imported sessions');
       renderLog();
-      onSuccess(imported.length);
-      log('CSV imported:', imported.length);
-    } catch (err) { onError(err.message); }
+      onSuccess(added);
+    } catch (error) { onError(error.message); }
   };
+  reader.onerror = () => onError('Could not read CSV');
   reader.readAsText(file);
 }
 
@@ -534,7 +552,7 @@ function parseDateToTimestamp(dateStr, timeStr) {
 export function saveManualSession(dateStr, timeStr, durationMins, note) {
   const sessions = safeRead();
   const id = Date.parse(dateStr + 'T' + timeStr) || Date.now();
-  const locale = { pl: 'pl-PL', ko: 'ko-KR', en: 'en-GB' }[getCurrentLang()] || 'en-GB';
+  const locale = { pl: 'pl-PL', zh: 'zh-Hant', en: 'en-GB' }[getCurrentLang()] || 'en-GB';
   const d = new Date(id);
   sessions.push({
     id, date: d.toLocaleDateString(locale), startTime: timeStr,
@@ -542,11 +560,10 @@ export function saveManualSession(dateStr, timeStr, durationMins, note) {
     completed: true, sound: 'none', note: note || '', manual: true
   });
   sessions.sort((a, b) => b.id - b.id);
-  safeWrite(sessions);
-  log('Manual session saved');
+  return safeWrite(sessions);
 }
 
-export function clearLog() { localStorage.removeItem(STORAGE_KEY); log('Log cleared'); }
+export function clearLog() { try { localStorage.removeItem(STORAGE_KEY); } catch { /* storage optional */ } }
 
 export function deleteSession(sessionId) {
   if (!confirm(t('confirm_delete'))) return;
