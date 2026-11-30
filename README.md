@@ -1,4 +1,4 @@
-# Silent Bell 2.0 - PWA Android Timer
+# Silent Bell 2.1.0 - PWA Android Timer
 
 **A private meditation timer with generated audio. No accounts, tracking, ads, or downloaded sound files.**
 
