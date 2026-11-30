@@ -6,6 +6,25 @@
 import { supportsWebAudio } from './platform.js';
 
 const AudioContextClass = () => window.AudioContext;
+
+// A genuine (near-zero) silent MP3 loop. Playing a real <audio> source helps
+// Chrome/Android keep media focus and the WebAudio context alive when the
+// screen is manually turned off. It is inaudible to humans and animals.
+const SILENT_MP3 = 'data:audio/mpeg;base64,SUQzBAAAAAAA' +
+  'IVRSQ0sAAAAZAAAAA0xlbmd0aAAAAAAAAAAAAAAAAAAAAAAAAAD/+0DEAAAB' +
+  'aABgAAAAAA0gAAAAAAxhTEFNRTMuMTAwVVVVVVVVVVVVVVVVVVVVVVVVVVVV' +
+  'VVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV' +
+  'VVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV' +
+  'VVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV' +
+  'VVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV' +
+  'VVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV' +
+  'VVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV' +
+  'VVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV' +
+  'VVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV' +
+  'VVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV' +
+  'VVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV' +
+  'VVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV';
+
 // A low, gently inharmonic bell. The strongest partials stay below 300 Hz;
 // the quieter upper partials give it shape without a bright, glassy ring.
 
@@ -18,6 +37,7 @@ let mediaElement = null;
 let mediaDestination = null;
 let keepAliveOscillator = null;
 let keepAliveGain = null;
+let silentAudio = null;
 let sessionWanted = false;
 let endingUntil = 0;
 let wallClockOrigin = 0;
@@ -115,6 +135,7 @@ async function attemptResume() {
     if (mediaElement?.paused && (sessionWanted || Date.now() < endingUntil)) {
       await mediaElement.play();
     }
+    await resumeSilentLoop();
     notifyState();
     return context.state === 'running';
   } catch {
@@ -149,7 +170,30 @@ function ensureMediaStream() {
   mediaElement.addEventListener('pause', () => {
     if (!sessionWanted || endingUntil > Date.now()) return;
     void playMedia().catch(() => { playbackWarning = true; notifyState(); });
+    void resumeSilentLoop();
   });
+}
+
+function startSilentLoop() {
+  if (!silentAudio) {
+    silentAudio = new Audio(SILENT_MP3);
+    silentAudio.loop = true;
+    silentAudio.volume = 0.001;
+    silentAudio.setAttribute('playsinline', '');
+    silentAudio.setAttribute('x-webkit-airplay', 'deny');
+  }
+  silentAudio.play().catch(() => {});
+}
+
+function stopSilentLoop() {
+  if (!silentAudio) return;
+  silentAudio.pause();
+  silentAudio.currentTime = 0;
+}
+
+async function resumeSilentLoop() {
+  if (!silentAudio) return;
+  try { await silentAudio.play(); } catch { /* background playback may be blocked */ }
 }
 
 function updateMediaMetadata(title = 'Silent Bell', artist = 'Meditation timer') {
@@ -173,6 +217,7 @@ export async function startAudioSession() {
   sessionWanted = true;
   try {
     await playMedia();
+    startSilentLoop();
     notifyState();
   } catch (error) {
     await stopAudioSession();
@@ -625,6 +670,7 @@ export function setPendingEndBell(sound) {
 async function playPendingEndBell(sound) {
   try {
     await unlockAudio();
+    await resumeSilentLoop();
     if (sound !== 'none') synthesizeEndingStrikes(context.currentTime + 0.05, sound);
   } catch {
     // If the user has not yet interacted with the page, leave the flag set for a later attempt.
@@ -635,6 +681,7 @@ async function playPendingEndBell(sound) {
 export async function stopAudioSession() {
   sessionWanted = false;
   endingUntil = 0;
+  stopSilentLoop();
   cancelScheduledBells();
   if (mediaElement) {
     try { mediaElement.pause(); } catch { /* optional element */ }
