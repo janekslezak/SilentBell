@@ -1,4 +1,4 @@
-# Silent Bell 2.0
+# Silent Bell 2.0 - PWA Android Timer
 
 **A private meditation timer with generated audio. No accounts, tracking, ads, or downloaded sound files.**
 
@@ -71,4 +71,4 @@ Browser tests use a mobile Chromium viewport and cover a real one-minute session
 
 Session logs and settings are stored only in browser local storage. Export your log before clearing browser data. MIT License; see `LICENSE`.
 
-[GitHub](https://github.com/janekslezak/SilentBell) · [Contact](https://forms.gle/A5zSLUBLg5TKHnk66) · Hosted on Netlify.
+[GitHub](https://github.com/janekslezak/SilentBell) · [Hosted on Netlify](https://silentbell.netlify.app/)
