@@ -2,6 +2,7 @@ const CACHE = 'silent-bell-v2.1.1-android';
 const BASE = new URL('./', self.registration.scope);
 const ASSETS = [
   './', 'index.html', 'style.css', 'app.js', 'manifest.json', 'icon-192.png', 'icon-512.png', 'favicon.ico',
+  'sounds/sequence_chugpi_end.mp3',
   'modules/audio-engine.js', 'modules/timer.js', 'modules/timing.js', 'modules/state.js',
   'modules/log.js', 'modules/csv.js', 'modules/settings.js', 'modules/i18n.js',
   'modules/platform.js', 'modules/wakelock.js', 'modules/debounced-drag.js'

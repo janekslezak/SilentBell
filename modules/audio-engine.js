@@ -7,24 +7,6 @@ import { supportsWebAudio } from './platform.js';
 
 const AudioContextClass = () => window.AudioContext;
 
-// A genuine (near-zero) silent MP3 loop. Playing a real <audio> source helps
-// Chrome/Android keep media focus and the WebAudio context alive when the
-// screen is manually turned off. It is inaudible to humans and animals.
-const SILENT_MP3 = 'data:audio/mpeg;base64,SUQzBAAAAAAA' +
-  'IVRSQ0sAAAAZAAAAA0xlbmd0aAAAAAAAAAAAAAAAAAAAAAAAAAD/+0DEAAAB' +
-  'aABgAAAAAA0gAAAAAAxhTEFNRTMuMTAwVVVVVVVVVVVVVVVVVVVVVVVVVVVV' +
-  'VVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV' +
-  'VVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV' +
-  'VVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV' +
-  'VVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV' +
-  'VVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV' +
-  'VVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV' +
-  'VVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV' +
-  'VVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV' +
-  'VVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV' +
-  'VVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV' +
-  'VVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV';
-
 // A low, gently inharmonic bell. The strongest partials stay below 300 Hz;
 // the quieter upper partials give it shape without a bright, glassy ring.
 
@@ -170,17 +152,17 @@ function ensureMediaStream() {
   mediaElement.addEventListener('pause', () => {
     if (!sessionWanted || endingUntil > Date.now()) return;
     void playMedia().catch(() => { playbackWarning = true; notifyState(); });
-    void resumeSilentLoop();
+    if (sessionWanted || Date.now() < endingUntil) startSilentLoop();
   });
 }
 
 function startSilentLoop() {
   if (!silentAudio) {
-    silentAudio = new Audio(SILENT_MP3);
+    silentAudio = new Audio('sounds/sequence_chugpi_end.mp3');
     silentAudio.loop = true;
     silentAudio.volume = 0.001;
     silentAudio.setAttribute('playsinline', '');
-    silentAudio.setAttribute('x-webkit-airplay', 'deny');
+    silentAudio.setAttribute('preload', 'auto');
   }
   silentAudio.play().catch(() => {});
 }
@@ -670,7 +652,7 @@ export function setPendingEndBell(sound) {
 async function playPendingEndBell(sound) {
   try {
     await unlockAudio();
-    await resumeSilentLoop();
+    startSilentLoop();
     if (sound !== 'none') synthesizeEndingStrikes(context.currentTime + 0.05, sound);
   } catch {
     // If the user has not yet interacted with the page, leave the flag set for a later attempt.
