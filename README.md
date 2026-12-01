@@ -1,6 +1,6 @@
 # Silent Bell 2.0 
 
-# This is a legacy web version, it works but kept having issues with manually turning the screen off: project continued as an Android-native app (in testing)
+# This is a legacy web version, it works but kept having issues with alarm after manually turning the screen off: project continued as an Android-native app (in testing)
 
 **A private meditation timer with generated audio. No accounts, tracking, ads, or downloaded sound files.**
 
